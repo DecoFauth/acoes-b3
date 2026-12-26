@@ -360,6 +360,8 @@ def motivos_do_desconto(l):
         m.append("Receita encolheu nos últimos anos")
     if 0 < l["pl"] < 3:
         m.append("Lucro fora do normal: pode não se repetir")
+    if not l["financeira"] and 0 < l["pl"] < l["pebit"]:
+        m.append("Lucro líquido maior que o operacional: pode ter ganho que não se repete")
     if l["vs_mm200"] < -0.20:
         m.append("Preço em queda forte: o mercado pode saber de algo")
     if not l["financeira"] and 0 < l["liq_corr"] < 0.8:
@@ -590,7 +592,7 @@ def secao_subvalorizadas(d):
 
     def cartao(p, l):
         linhas = "".join(f"<tr><td>{n}<td>{'–' if pd.isna(l[c]) else 'R$ ' + br(l[c])}</tr>" for c, n in METODOS.items())
-        mot = "".join(f"<li class=le>⚠️ {escape(t)}</li>" for t in l["motivos"])
+        mot = "".join(f"<li class=le>⚠️ {escape(t)}</li>" for t in l["motivos"] + [t for g, t in l["alertas"] if not g and l["situacao"] == "subvalorizada"])
         z = lambda c, f: "–" if l[c] == 0 or pd.isna(l[c]) else f(l[c])
         return (f"<details><summary class=sb><b>{escape(p)}</b><span class=s>R$ {br(l['preco'])} → {br(l['preco_justo'])}</span>"
                 f"<span class=nt>−{por(l['desconto'])}</span></summary><div class=in>"
@@ -674,7 +676,7 @@ def gerar_html(d, cart, b, perfil, valor, demo, fonte):
 
     h.append("<h2>Todas as ações</h2><input id=busca placeholder='Buscar código' aria-label='Buscar código'>"
              "<div class=rol><table id=todas><thead><tr>")
-    cols = [("Ação", None, None), ("Nota", "nota", lambda v: br(v, 0)), ("Preço", "preco", br), ("Justo", "preco_justo", br), ("Desconto", "desconto", por), ("P/L", "pl", lambda v: br(v, 1)),
+    cols = [("Ação", None, None), ("Nota", "nota", lambda v: br(v, 0)), ("Preço", "preco", br), ("Justo", "preco_justo", br), ("Desconto", "desconto", lambda v: por(v) if v > 0 else "sem"), ("P/L", "pl", lambda v: br(v, 1)),
             ("P/VP", "pvp", lambda v: br(v, 1)), ("ROE", "roe", por), ("Divid.", "dy", lambda v: por(v, 1)),
             ("12 meses", "ret_12m", por), ("Volat.", "vol", por), ("Alertas ⛔", "graves", lambda v: br(v, 0))]
     h.append("".join(f"<th><button>{c[0]}</button></th>" for c in cols) + "</tr></thead><tbody>")
