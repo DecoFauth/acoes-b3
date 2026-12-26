@@ -1,0 +1,29 @@
+name: Refazer o modelo (mensal)
+on:
+  schedule:
+    - cron: "23 9 2 * *"   # todo dia 2, 6h23 de Brasília
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["modelo/*.py", ".github/workflows/modelo.yml"]
+permissions:
+  contents: write
+concurrency: atualizar
+jobs:
+  modelo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env: {TZ: America/Sao_Paulo, OPENBLAS_NUM_THREADS: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -U yfinance pandas numpy pyarrow requests lxml
+      - run: cd modelo && python coletar.py
+      - run: cd modelo && python painel.py > /dev/null && python montar.py && python testar.py && python sinais.py
+      - run: python publicar.py
+      - run: |
+          git config user.name "acoes-bot"
+          git config user.email "acoes-bot@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || (git commit -m "Refaz sinais do modelo" && git pull --rebase && git push)

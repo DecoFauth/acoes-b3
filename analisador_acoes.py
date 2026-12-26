@@ -531,7 +531,7 @@ CSS = """
 --ln:#303030;--tr:#2b2b2b;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--cr:#f08080;--av:#f0b849}}
 body{margin:0}.ra{background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px 16px 48px}
 .ra *{box-sizing:border-box}.ra main{max-width:860px;margin:auto}.ra h1{font-size:1.6rem;line-height:1.2;margin:0 0 4px}
-.ra h2{font-size:1.2rem;margin:36px 0 4px}.ra p{margin:4px 0 12px}.ra .s{color:var(--tx2);font-size:.9rem}
+.ra h2{font-size:1.2rem;margin:36px 0 4px}.ra h3{font-size:1rem;margin:20px 0 2px}.ra p{margin:4px 0 12px}.ra .s{color:var(--tx2);font-size:.9rem}
 .ra .demo{background:var(--cr);color:#fff;padding:10px 14px;border-radius:8px;font-weight:600;margin-bottom:16px}
 @media(prefers-color-scheme:dark){.ra .demo{color:#191919}}
 .ra details,.ra .cx{background:var(--sup);border:1px solid var(--ln);border-radius:10px;margin:8px 0}
@@ -588,7 +588,8 @@ R.querySelector('#busca').oninput=e=>{const q=e.target.value.trim().toUpperCase(
 def secao_subvalorizadas(d):
     h = ["<h2>Possíveis subvalorizadas</h2>"
          f"<p class=s>Preço pelo menos {por(MARGEM_MINIMA)} abaixo do justo estimado, com 3 ou mais métodos concordando "
-         "e sem um motivo evidente para o desconto. Toque para ver as contas.</p>"]
+         "e sem um motivo evidente para o desconto. No teste desde 2012, estar nesta lista, sozinho, não bateu a média das ações "
+         "com segurança. Toque para ver as contas.</p>"]
 
     def cartao(p, l):
         linhas = "".join(f"<tr><td>{n}<td>{'–' if pd.isna(l[c]) else 'R$ ' + br(l[c])}</tr>" for c, n in METODOS.items())
@@ -616,13 +617,43 @@ def secao_subvalorizadas(d):
     return "".join(h)
 
 
-def gerar_html(d, cart, b, perfil, valor, demo, fonte):
+def secao_modelo(j):
+    """Sinais do mês e teste do modelo (modelo/sinais.py). Devolve as duas seções e a curva do gráfico."""
+    f = lambda l: "".join(f"<tr><td>{escape(x['papel'])}<td>{x['pos']}" + "".join(
+        f"<td>{'–' if x[k] is None else x[k]}" for k in ("valor", "qualidade", "tendencia", "melhora")) + "</tr>" for x in l)
+    tab = lambda l: ("<div class=rol><table><tr><th>Ação<th>Nota<th>Valor<th>Qualid.<th>Tend.<th>Lucros</tr>" + f(l) + "</table></div>") if l else "<p>Nenhuma.</p>"
+    dia = datetime.strptime(j["data"], "%Y-%m-%d").strftime("%d/%m/%Y")
+    sell = "<ul>" + "".join(f"<li><b>{escape(x['papel'])}</b>: {escape(x['motivo'])}</li>" for x in j["sell"]) + "</ul>" if j["sell"] else "<p>Nenhuma saída neste mês.</p>"
+    s1 = (f"<h2>Sinais do modelo (simulação)</h2><p class=s>Carteira simulada em {dia}, refeita uma vez por mês. É um experimento, não recomendação "
+          f"de investimento. As colunas vão de 0 a 100 e comparam com as outras {j['universo'] - 1} ações.</p>"
+          f"<h3>🟢 Buy</h3><p class=s>Entre as 10% melhores, barata, com qualidade e sem queda forte.</p>{tab(j['buy'])}"
+          f"<h3>⚪ Manter</h3><p class=s>Já estava na carteira simulada e segue entre as 40% melhores e abaixo do preço justo.</p>{tab(j['manter'])}"
+          f"<h3>🔴 Sell</h3><p class=s>Estava na carteira simulada e saiu.</p>{sell}"
+          "<p class=s>Não há sinal de short: nos testes, apostar contra as piores ações perdeu dinheiro.</p>")
+    nomes = list(j["curva"]["s"])
+    leg = "".join(f'<span><i style="background:var(--s{i})"></i>{k}</span>' for i, k in enumerate(nomes, 1))
+    forte = "Promissor, mas não comprovado." if j["exc"] > 0 else "Sem vantagem no período."
+    s2 = (f"<h2>O modelo teria funcionado?</h2><p><b>{forte}</b> Desde 2012, ficou {br(abs(j['exc']) * 100, 1)} pontos por ano "
+          f"{'acima' if j['exc'] > 0 else 'abaixo'} da média das ações e bateu o Ibovespa em {j['anos_acima']} de {j['anos']} anos. "
+          "Boa parte do ganho veio de ações menos negociadas: num teste só com as mais líquidas, a vantagem quase sumiu.</p>"
+          f"<div class=cx><p class=s>Quanto R$ 100 teriam virado</p><div class=lg>{leg}</div><div id=gf><svg></svg><div id=dica></div></div></div>"
+          "<div class=rol><table><tr><th>Opção<th>Ganho ao ano<th>Volatilidade<th>Pior queda</tr>"
+          + "".join(f"<tr><td>{k}<td>{por(v['ganho'], 1)}<td>{por(v['vol'])}<td>{por(v['queda'])}</tr>" for k, v in j["resumo"].items()) +
+          "</table></div><p class=s>Usa os balanços da CVM na data em que foram entregues, os preços da B3 e as empresas que já saíram da bolsa. "
+          "Desconta 0,3% por operação, mas não o imposto. Os dividendos de empresas que saíram da bolsa não entram.</p>")
+    return s1, s2, j["curva"]
+
+
+def gerar_html(d, cart, b, perfil, valor, demo, fonte, modelo=None):
     h = []
     if demo:
         h.append('<div class="demo">DEMONSTRAÇÃO: empresas e números fictícios</div>')
     h.append(f"<h1>Análise de ações da B3</h1><p class=s>{datetime.now():%d/%m/%Y %H:%M} · perfil {perfil} · "
              f"{len(d)} ações comparadas · indicadores: {fonte}</p>")
 
+    if modelo:
+        s1, s2, dados_modelo = secao_modelo(modelo)
+        h += [s1, s2]
     h.append(secao_subvalorizadas(d))
     h.append("<h2>Melhores notas</h2><p class=s>A nota vai de 0 a 100 e compara cada ação com as outras da lista. "
              "Toque para ver o motivo. Nota alta é ponto de partida para estudo, não ordem de compra.</p>")
@@ -642,8 +673,11 @@ def gerar_html(d, cart, b, perfil, valor, demo, fonte):
         h.append(f"<details><summary><span class=s>{l['posicao']}</span><b>{escape(p)}{marca}</b><span class=nt>{l['nota']:.0f}</span></summary>"
                  f"<div class=in>{barras}<dl>{dl}</dl>{'<ul class=al>' + al + '</ul>' if al else ''}</div></details>")
 
-    h.append("<h2>Carteira-modelo</h2>")
-    if cart is None:
+    if not modelo:
+        h.append("<h2>Carteira-modelo</h2>")
+    if modelo:
+        pass
+    elif cart is None:
         h.append("<p>Não há ações suficientes que passem nos critérios para montar uma carteira diversificada (mínimo de 5).</p>")
     else:
         h.append(f"<p class=s>{'Só subvalorizadas,' if perfil == 'subvalorizadas' else 'Melhores notas'} sem alerta grave (⛔) e que não andam juntas demais. As mais estáveis pesam mais. "
@@ -653,9 +687,12 @@ def gerar_html(d, cart, b, perfil, valor, demo, fonte):
         h.append(f"</table></div><p class=s>Sobra em caixa: R$ {br(cart['sobra'])}. Volatilidade estimada: {por(cart['vol'])} ao ano, "
                  f"contra {por(cart['vol_media'])} na média das ações separadas.</p>")
 
-    h.append("<h2>Teste no passado</h2>")
+    if not modelo:
+        h.append("<h2>Teste no passado</h2>")
     dados = None
-    if b is None:
+    if modelo:
+        dados = dados_modelo
+    elif b is None:
         h.append("<p>Não houve histórico ou ações suficientes para um teste que valesse a pena.</p>")
     else:
         tit, txt = veredito(b)
@@ -723,7 +760,7 @@ def dados_demo(anos, semente=7):
 
 
 # ─────────────────────────────── EXECUÇÃO ───────────────────────────────
-def executar(perfil="subvalorizadas", valor=10_000, n=10, anos=8, acoes="", saida="relatorio_acoes.html", demo=False):
+def executar(perfil="subvalorizadas", valor=10_000, n=10, anos=8, acoes="", saida="relatorio_acoes.html", demo=False, modelo=None):
     if perfil not in PERFIS:
         raise ValueError("Perfil inválido. Use: " + ", ".join(PERFIS))
     if valor <= 0 or n < 2 or anos < 2:
@@ -758,7 +795,7 @@ def executar(perfil="subvalorizadas", valor=10_000, n=10, anos=8, acoes="", said
 
     print("4/4 Gerando relatório...")
     saida = Path(saida)
-    html = gerar_html(d, cart, b, perfil, valor, demo, fonte)
+    html = gerar_html(d, cart, b, perfil, valor, demo, fonte, modelo)
     saida.write_text(html, encoding="utf-8")
     csv = d.drop(columns=["alertas", "motivos"]).assign(motivos=["; ".join(m) for m in d["motivos"]], alertas=["; ".join(t for _, t in a) for a in d["alertas"]])
     csv.to_csv(saida.with_suffix(".csv"), sep=";", decimal=",", encoding="utf-8-sig", index_label="papel")

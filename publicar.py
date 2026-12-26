@@ -1,4 +1,5 @@
 """Gera o site em docs/. Se algo falhar, nada é trocado e o site anterior continua no ar."""
+import json
 import sys
 import tempfile
 from datetime import date
@@ -12,8 +13,10 @@ DOCS = Path(__file__).parent / "docs"
 
 
 def publicar(demo=False):
+    sinais = DOCS / "sinais.json"
+    modelo = json.loads(sinais.read_text(encoding="utf-8")) if sinais.exists() else None
     with tempfile.TemporaryDirectory() as t:
-        html = A.executar(saida=Path(t) / "index.html", demo=demo)
+        html = A.executar(saida=Path(t) / "index.html", demo=demo, modelo=modelo)
         tabela = (Path(t) / "index.csv").read_bytes()
     link = "<p class=s><a href='acoes.csv' style='color:inherit'>Baixar a planilha completa</a></p>"
     html = html.replace("<h2>Antes de investir</h2>", link + "<h2>Antes de investir</h2>")
