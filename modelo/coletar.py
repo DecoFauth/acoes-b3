@@ -34,7 +34,7 @@ def balancos():
                 if a==2024 and m[1]=="DRE": print(d.columns.tolist())
                 p=d.CD_CONTA.map(prof); dem=m[1]
                 if dem.startswith("BP"): d=d[(p<=1)|d.CD_CONTA.isin(["1.01.01","1.01.02","2.01.04","2.02.01"])]; d=d[d.ORDEM_EXERC.str.startswith("ÚL")]
-                elif dem=="DRE": d=d[p<=1]
+                elif dem=="DRE": d=d[(p<=1)|d.CD_CONTA.str.startswith("3.99")]
                 else: d=d[p<=1]
                 d=d.assign(doc=doc,dem=dem,tipo=m[2])
                 k=[c for c in["CNPJ_CIA","DT_REFER","VERSAO","doc","dem","tipo","ESCALA_MOEDA","ORDEM_EXERC","DT_INI_EXERC","DT_FIM_EXERC","CD_CONTA","DS_CONTA","VL_CONTA"] if c in d]
@@ -43,12 +43,24 @@ def balancos():
     x=pd.concat(cts,ignore_index=True); x["VL_CONTA"]=pd.to_numeric(x.VL_CONTA)
     # ind só para quem não tem consolidado naquele documento
     con=set(map(tuple,x.loc[x.tipo=="con",["CNPJ_CIA","DT_REFER","doc"]].drop_duplicates().values))
-    x=x[(x.tipo=="con")|[t not in con for t in zip(x.CNPJ_CIA,x.DT_REFER,x.doc)]]
-    x.loc[x.ESCALA_MOEDA.str.upper().str.startswith("MIL"),"VL_CONTA"]*=1000
+    x=x[(x.tipo=="con")|pd.Series([t not in con for t in zip(x.CNPJ_CIA,x.DT_REFER,x.doc)],index=x.index)].copy()
+    x.loc[x.ESCALA_MOEDA.str.upper().str.startswith("MIL")&~x.CD_CONTA.str.startswith("3.99"),"VL_CONTA"]*=1000
     for c in x.columns.drop("VL_CONTA"): x[c]=x[c].astype("category")
     x.drop(columns="ESCALA_MOEDA").to_parquet(OUT/"contas.parquet",compression="zstd",index=False)
     pd.concat(idx).to_parquet(OUT/"indice.parquet",compression="zstd",index=False)
     if cap: pd.concat(cap).to_parquet(OUT/"capital.parquet",compression="zstd",index=False)
+def capital_fre():
+    o=[]
+    for a in range(2010,ANO+1):
+        b=baixar(f"{CVM}DOC/FRE/DADOS/fre_cia_aberta_{a}.zip")
+        if not b: continue
+        z=zipfile.ZipFile(io.BytesIO(b))
+        for n in z.namelist():
+            if re.search(r"fre_cia_aberta_(capital_social|capital_social_desdobramento)_\d{4}\.csv",n) or n==f"fre_cia_aberta_{a}.csv":
+                d=csv(z,n); d["arquivo"]=re.sub(r"_?\d{4}\.csv","",n)
+                if a==2020: print(n,d.columns.tolist())
+                o.append(d.drop(columns=["LINK_DOC"],errors="ignore"))
+    pd.concat(o).to_parquet(OUT/"fre.parquet",compression="zstd",index=False)
 def codigos():
     o=[]
     for a in range(2010,ANO+1):
@@ -92,12 +104,11 @@ def cdi():
     for a in range(2010,ANO+1,5):
         r=requests.get("https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados",params={"formato":"json","dataInicial":f"01/01/{a}","dataFinal":f"31/12/{a+4}"},timeout=60); r.raise_for_status(); o+=r.json()
     pd.DataFrame(o).to_parquet(OUT/"cdi.parquet",index=False)
+# Rodada completa: codigos, cdi, capital_fre, balancos, cotacoes e yahoo(papeis)
 if __name__=="__main__":
     import traceback
     ps=None
-    for f in(codigos,cdi,balancos,cotacoes):
+    for f in(capital_fre,balancos):
         try: r=f(); ps=r or ps
         except Exception: traceback.print_exc()
-    try: yahoo(ps)
-    except Exception: traceback.print_exc()
     for p in OUT.iterdir(): print(p.name,round(p.stat().st_size/1e6,1),"MB")
