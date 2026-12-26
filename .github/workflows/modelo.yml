@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -U yfinance pandas numpy pyarrow requests lxml
+      - run: pip install -U yfinance pandas numpy pyarrow requests lxml scipy
       - run: cd modelo && python coletar.py
       - run: cd modelo && python painel.py > /dev/null && python montar.py && python testar.py && python sinais.py
       - run: python publicar.py
